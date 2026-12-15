@@ -1,0 +1,9 @@
+[project]
+name = "facet-engine"
+version = "0.1.0"
+description = "Facet yüz gruplama motoru"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
