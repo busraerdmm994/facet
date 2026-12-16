@@ -6,4 +6,5 @@ __pycache__/
 .pytest_cache/
 *.pyc
 .claude/
-models/*.onnx
+engine/models/*.onnx
+engine/datasets/

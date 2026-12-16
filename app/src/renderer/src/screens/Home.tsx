@@ -1,12 +1,12 @@
 import { FaceGlyph } from '@/components/FaceGlyph'
 import { Icon } from '@/components/Icon'
 import { PERSON_COLORS, PURPOSES, purposeInfo } from '@/data/catalog'
-import type { Purpose, Session } from '@/data/types'
+import type { Purpose, SessionSummary } from '@/data/types'
 
 interface Props {
-  sessions: Session[]
+  sessions: SessionSummary[]
   onStart: (purpose: Purpose) => void
-  onOpen: (session: Session) => void
+  onOpen: (session: SessionSummary) => void
 }
 
 const dateFmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
@@ -49,9 +49,17 @@ export function Home({ sessions, onStart, onOpen }: Props) {
           <div className="recent-list">
             {sessions.map((s) => (
               <button key={s.id} className="recent-row" onClick={() => onOpen(s)}>
-                <span className="recent-icon">
-                  <Icon name={s.purpose === 'video' ? 'video' : s.purpose === 'count' ? 'people' : 'folder'} />
-                </span>
+                {s.cover.length > 0 ? (
+                  <span className="recent-cover" aria-hidden>
+                    {s.cover.slice(0, 3).map((src) => (
+                      <img key={src.slice(-24)} src={src} alt="" />
+                    ))}
+                  </span>
+                ) : (
+                  <span className="recent-icon">
+                    <Icon name={s.purpose === 'video' ? 'video' : s.purpose === 'count' ? 'people' : 'folder'} />
+                  </span>
+                )}
                 <span>
                   <strong>{s.name}</strong>
                   <span className="muted small" style={{ display: 'block' }}>
@@ -63,7 +71,7 @@ export function Home({ sessions, onStart, onOpen }: Props) {
                 </span>
                 <span className="muted">
                   {s.purpose === 'video'
-                    ? `${Math.round((s.durationSec ?? 0) / 60)} dakikalık kayıt`
+                    ? `${Math.max(1, Math.round((s.durationSec ?? 0) / 60))} dakikalık kayıt`
                     : `${s.photoCount.toLocaleString('tr-TR')} fotoğraf`}
                 </span>
                 <span className="muted small">{dateFmt.format(new Date(s.createdAt))}</span>

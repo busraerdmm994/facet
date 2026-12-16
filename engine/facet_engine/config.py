@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 Purpose = Literal["archive", "count", "video"]
-Detector = Literal["yunet", "retinaface", "mtcnn"]
-Recognizer = Literal["arcface", "facenet", "auraface"]
+Detector = Literal["yunet", "haar"]
+Recognizer = Literal["arcface", "sface", "eigenfaces"]
 Reducer = Literal["none", "pca", "umap"]
 
 
@@ -26,11 +26,11 @@ class PipelineSettings:
 
 
 PRESETS: dict[Purpose, PipelineSettings] = {
-    "archive": PipelineSettings(detector="retinaface", recognizer="arcface", reducer="umap",
+    "archive": PipelineSettings(detector="yunet", recognizer="arcface", reducer="pca",
                                 min_cluster_size=3, min_samples=2, quality_threshold=0.45),
     "count": PipelineSettings(detector="yunet", recognizer="arcface", reducer="pca",
                               min_cluster_size=2, min_samples=1, quality_threshold=0.35),
-    "video": PipelineSettings(detector="yunet", recognizer="facenet", reducer="umap",
+    "video": PipelineSettings(detector="yunet", recognizer="arcface", reducer="pca",
                               min_cluster_size=8, min_samples=4, quality_threshold=0.55,
                               frames_per_second=3),
 }

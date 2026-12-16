@@ -1,11 +1,21 @@
 import { motion } from 'framer-motion'
-import { OTHER_COLOR, STAGES } from '@/data/catalog'
-import type { Person } from '@/data/types'
+import { OTHER_COLOR } from '@/data/catalog'
+
+export interface Lane {
+  key: string
+  color: string
+  label: string
+  count: number
+}
 
 interface Props {
-  /** 0..STAGES.length; tam sayı kısmı etkin aşama. */
-  stage: number
-  people: Person[]
+  /** Prizmanın altında yazan etkin aşama. */
+  caption: string
+  detail: string
+  /** Kümeleme bitince kişi şeritleri; o zamana kadar null. */
+  lanes: Lane[] | null
+  /** Kalite filtresi çalışmaya başladıysa elenen yüzler gösterilir. */
+  filtering: boolean
   done: boolean
 }
 
@@ -15,28 +25,18 @@ const MID = H / 2
 const ENTRY_X = 450
 const EXIT_X = 510
 const LANE_END = 810
+const MAX_LANES = 8
 
 const INPUT_LANES = [-26, -12, 0, 12, 26]
 
 /**
  * Pipeline'ın görsel özeti: yüzler soldan tek bir ışın olarak girer, prizmadan geçer
- * ve kümeleme aşamasında kişi kişi renklere ayrılır.
+ * ve kümeleme bitince kişi kişi renklere ayrılır.
  */
-export function Prism({ stage, people, done }: Props) {
-  const stageIdx = Math.min(Math.floor(stage), STAGES.length - 1)
-  const clustering = stageIdx >= STAGES.length - 1
-  const filtering = stageIdx >= 3
-
-  const shown = people.slice(0, 8)
-  const rest = people.slice(8)
-  const lanes = [
-    ...shown.map((p, i) => ({ key: p.id, color: p.color, label: p.name ?? `Kişi ${i + 1}`, count: p.faceCount })),
-    ...(rest.length
-      ? [{ key: 'other', color: OTHER_COLOR, label: `${rest.length} kişi daha`, count: rest.reduce((a, p) => a + p.faceCount, 0) }]
-      : [])
-  ]
-  const span = Math.min(320, lanes.length * 44)
-  const laneY = (i: number) => (lanes.length === 1 ? MID : MID - span / 2 + (span / (lanes.length - 1)) * i)
+export function Prism({ caption, detail, lanes: allLanes, filtering, done }: Props) {
+  const lanes = allLanes ? compact(allLanes) : null
+  const span = lanes ? Math.min(320, lanes.length * 44) : 0
+  const laneY = (i: number) => (!lanes || lanes.length === 1 ? MID : MID - span / 2 + (span / (lanes.length - 1)) * i)
   const lanePath = (i: number) => {
     const y = laneY(i)
     return `M${EXIT_X} ${MID} C ${EXIT_X + 120} ${MID}, ${LANE_END - 170} ${y}, ${LANE_END} ${y}`
@@ -63,18 +63,19 @@ export function Prism({ stage, people, done }: Props) {
           strokeWidth="1"
         />
       ))}
-      {INPUT_LANES.flatMap((dy, li) =>
-        [0, 1, 2].map((k) => (
-          <circle key={`${dy}-${k}`} r="4.5" fill="#4C5668" opacity="0.8">
-            <animateMotion dur={`${speed}s`} begin={`${-(k * speed) / 3 - li * 0.37}s`} repeatCount="indefinite">
-              <mpath href={`#in-${dy}`} />
-            </animateMotion>
-          </circle>
-        ))
-      )}
+      {!done &&
+        INPUT_LANES.flatMap((dy, li) =>
+          [0, 1, 2].map((k) => (
+            <circle key={`${dy}-${k}`} r="4.5" fill="#4C5668" opacity="0.8">
+              <animateMotion dur={`${speed}s`} begin={`${-(k * speed) / 3 - li * 0.37}s`} repeatCount="indefinite">
+                <mpath href={`#in-${dy}`} />
+              </animateMotion>
+            </circle>
+          ))
+        )}
 
       {/* Kalite filtresinde elenen yüzler aşağı düşer */}
-      {filtering && (
+      {filtering && !done && (
         <g opacity="0.7">
           <path id="drop" d="M 532 300 C 548 330, 572 362, 600 392" fill="none" stroke="var(--line)" strokeDasharray="3 4" />
           {[0, 1].map((k) => (
@@ -91,7 +92,7 @@ export function Prism({ stage, people, done }: Props) {
       )}
 
       {/* Çıkış: kümelemeden önce tek ışın, sonra kişilere ayrılan şeritler */}
-      {!clustering && (
+      {!lanes && (
         <g>
           <path id="out-single" d={`M ${EXIT_X} ${MID} L ${LANE_END} ${MID}`} stroke="var(--beam)" strokeWidth="1" />
           {[0, 1, 2, 3].map((k) => (
@@ -104,7 +105,7 @@ export function Prism({ stage, people, done }: Props) {
         </g>
       )}
 
-      {clustering &&
+      {lanes &&
         lanes.map((lane, i) => (
           <g key={lane.key}>
             <motion.path
@@ -138,19 +139,24 @@ export function Prism({ stage, people, done }: Props) {
         ))}
 
       {/* Prizma */}
-      <path
-        d={`M 480 112 L 552 304 L 408 304 Z`}
-        fill="url(#prism-fill)"
-        stroke="#18202E"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
+      <path d="M 480 112 L 552 304 L 408 304 Z" fill="url(#prism-fill)" stroke="#18202E" strokeWidth="1.5" strokeLinejoin="round" />
       <text x="480" y="334" textAnchor="middle" fontSize="13" fontWeight="600" fill="#18202E">
-        {done ? 'Tamamlandı' : STAGES[stageIdx].title}
+        {caption}
       </text>
       <text x="480" y="352" textAnchor="middle" fontSize="12" fill="#79849A">
-        {done ? 'Kişiler hazır' : STAGES[stageIdx].detail}
+        {detail}
       </text>
     </svg>
   )
+}
+
+/** En fazla 8 şerit; fazlası tek bir "n kişi daha" şeridinde toplanır. */
+function compact(lanes: Lane[]): Lane[] {
+  if (lanes.length <= MAX_LANES) return lanes
+  const head = lanes.slice(0, MAX_LANES - 1)
+  const rest = lanes.slice(MAX_LANES - 1)
+  return [
+    ...head,
+    { key: 'rest', color: OTHER_COLOR, label: `${rest.length} kişi daha`, count: rest.reduce((a, l) => a + l.count, 0) }
+  ]
 }

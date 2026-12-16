@@ -1,7 +1,7 @@
 export type Purpose = 'archive' | 'count' | 'video'
 
-export type Detector = 'yunet' | 'retinaface' | 'mtcnn'
-export type Recognizer = 'arcface' | 'facenet' | 'auraface'
+export type Detector = 'yunet' | 'haar'
+export type Recognizer = 'arcface' | 'sface' | 'eigenfaces'
 export type Reducer = 'none' | 'pca' | 'umap'
 
 export interface PipelineSettings {
@@ -20,35 +20,49 @@ export interface PipelineSettings {
   framesPerSecond: number
 }
 
-export interface Session {
+export interface SessionMeta {
   id: string
   name: string
   purpose: Purpose
   source: string
   createdAt: string
   settings: PipelineSettings
-  photoCount: number
-  faceCount: number
-  personCount: number
-  unmatchedCount: number
-  /** Video oturumları için süre (saniye). */
-  durationSec?: number
 }
 
 export interface Person {
   id: string
-  name: string | null
-  color: string
+  name?: string | null
+  /** Renk kişiyle birlikte kalır: birleştirme sonrası sıra değişse de aynı renk kullanılır. */
+  colorIndex?: number
   faceCount: number
-  /** Yüz çiziminde kişiye özgü özellikler için tohum. */
-  identity: number
-  /** Yüz glifi üretmek için tohum değerleri. */
-  faceSeeds: number[]
-  /** Embedding haritasındaki merkez (0-1). */
-  center: [number, number]
+  /** data:image/jpeg URL'leri, en temsil edici yüz önce. */
+  thumbs: string[]
+  sources: string[]
   /** Video: kişinin göründüğü zaman aralıkları (saniye). */
   appearances: [number, number][]
 }
+
+export interface MapPoint {
+  x: number
+  y: number
+  /** Kişinin sırası (people dizisindeki indeks); -1 eşleşmeyen yüz. */
+  p: number
+}
+
+export interface Session extends SessionMeta {
+  photoCount: number
+  faceCount: number
+  droppedCount: number
+  personCount: number
+  unmatchedCount: number
+  unmatchedThumbs: string[]
+  durationSec: number | null
+  people: Person[]
+  map: MapPoint[]
+  elapsedSec: number
+}
+
+export type SessionSummary = Omit<Session, 'people' | 'map' | 'unmatchedThumbs'> & { cover: string[] }
 
 export type StageId = 'preprocess' | 'detect' | 'align' | 'quality' | 'embed' | 'cluster'
 
@@ -56,4 +70,35 @@ export interface Stage {
   id: StageId
   title: string
   detail: string
+}
+
+export type Condition = 'normal' | 'lowlight' | 'pose' | 'lowres'
+
+export interface LabRow {
+  detector: Detector
+  recognizer: Recognizer
+  reducer: Reducer
+  secondsPer100: number
+  /** Koşul başına [saflık, ARI, NMI]; yeterli yüz yoksa koşul eksik olabilir. */
+  scores: Partial<Record<Condition, [number, number, number]>>
+  found: Partial<Record<Condition, number>>
+}
+
+export interface LabResult {
+  createdAt: string
+  dataset: { root: string; people: number; images: number }
+  conditions: Condition[]
+  rows: LabRow[]
+}
+
+export interface JobProgress {
+  jobId: string
+  stage: string
+  done: number
+  total: number
+  faces?: number
+  dropped?: number
+  detector?: string
+  embedder?: string
+  condition?: string
 }

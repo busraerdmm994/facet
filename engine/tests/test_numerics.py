@@ -67,3 +67,10 @@ def test_quality_drops_after_degradation():
     sharp = assess(face, box_short_side=110).score
     assert assess(low_resolution(face, 16), box_short_side=110).score < sharp
     assert assess(low_light(face), box_short_side=110).score < sharp
+
+
+def test_merge_intervals_joins_close_sightings():
+    from facet_engine.pipeline import merge_intervals
+
+    spans = merge_intervals([1.0, 1.5, 2.0, 9.0, 9.4], gap=2.5, pad=0.2)
+    assert spans == [[0.8, 2.2], [8.8, 9.6]]

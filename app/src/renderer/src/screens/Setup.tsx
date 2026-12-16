@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '@/components/Icon'
+import { api } from '@/data/api'
 import { DETECTORS, RECOGNIZERS, REDUCERS, purposeInfo } from '@/data/catalog'
 import type { PipelineSettings, Purpose } from '@/data/types'
 
@@ -20,12 +21,7 @@ export function Setup({ purpose, onBack, onRun }: Props) {
     setSettings((s) => ({ ...s, [key]: value }))
 
   async function pick() {
-    // Tarayıcıda önizlerken masaüstü dosya penceresi yok; örnek bir yol kullanılır.
-    const picked = window.facet
-      ? await window.facet.pickSource(info.sourceKind)
-      : info.sourceKind === 'video'
-        ? 'D:\\Kayıtlar\\ornek-kayit.mp4'
-        : 'D:\\Fotoğraflar\\Örnek klasör'
+    const picked = await api().pickSource(info.sourceKind)
     if (picked) {
       setSource(picked)
       if (!name) setName(picked.split(/[\\/]/).filter(Boolean).pop()?.replace(/\.[^.]+$/, '') ?? '')
@@ -62,7 +58,7 @@ export function Setup({ purpose, onBack, onRun }: Props) {
                   </span>
                 )}
                 <span className="hint">
-                  {info.sourceKind === 'video' ? 'MP4, MOV, AVI, MKV ya da WEBM' : 'Alt klasörler de taranır. JPG, PNG, HEIC'}
+                  {info.sourceKind === 'video' ? 'MP4, MOV, AVI, MKV ya da WEBM' : 'Alt klasörler de taranır. JPG, PNG, BMP, WEBP, TIFF'}
                 </span>
               </span>
               <span className="muted small">{source ? 'Değiştir' : 'Gözat'}</span>
@@ -238,7 +234,7 @@ function ChoiceField<T extends string>({
   return (
     <div className="field" role="group" aria-label={label}>
       <span className="label">{label}</span>
-      <div className="choice-row">
+      <div className="choice-row" style={{ gridTemplateColumns: `repeat(${options.length}, 1fr)` }}>
         {options.map((o) => (
           <button key={o.id} className="choice" aria-pressed={o.id === value} onClick={() => onChange(o.id)}>
             <strong>{o.name}</strong>

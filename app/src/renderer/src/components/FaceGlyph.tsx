@@ -1,4 +1,4 @@
-import { rng } from '@/data/mock'
+import { rng } from '@/data/random'
 
 const SKIN = ['#F1D3BC', '#E5B998', '#D4A27C', '#B98361', '#8E5F43', '#F3DCCB']
 const HAIR = ['#2B211C', '#4A3326', '#7A5233', '#1E1E24', '#9A7A55', '#B9B2A8']

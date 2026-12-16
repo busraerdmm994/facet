@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Mark } from '@/components/Icon'
-import { SAMPLE_SESSIONS } from '@/data/mock'
-import type { Purpose, Session } from '@/data/types'
+import { api, hasApi } from '@/data/api'
+import type { Purpose, Session, SessionMeta, SessionSummary } from '@/data/types'
 import { Home } from '@/screens/Home'
 import { Lab } from '@/screens/Lab'
 import { Results } from '@/screens/Results'
@@ -11,40 +11,56 @@ import { Setup } from '@/screens/Setup'
 type View =
   | { name: 'home' }
   | { name: 'setup'; purpose: Purpose }
-  | { name: 'run'; session: Session }
+  | { name: 'run'; meta: SessionMeta; jobId: string }
   | { name: 'results'; session: Session }
   | { name: 'lab' }
 
-// Örnek kişi sayıları: motor bağlanana kadar yeni oturumlar bu aralıkta sonuç üretir.
-const SAMPLE_OUTCOME: Record<Purpose, { photos: number; persons: number; duration?: number }> = {
-  archive: { photos: 640, persons: 8 },
-  count: { photos: 180, persons: 46 },
-  video: { photos: 1200, persons: 5, duration: 480 }
-}
-
 export function App() {
   const [view, setView] = useState<View>({ name: 'home' })
-  const [sessions, setSessions] = useState<Session[]>(SAMPLE_SESSIONS)
+  const [sessions, setSessions] = useState<SessionSummary[]>([])
+  const [openError, setOpenError] = useState<string | null>(null)
   const place = view.name === 'lab' ? 'lab' : 'sessions'
 
-  function startRun(purpose: Purpose, input: { name: string; source: string; settings: Session['settings'] }) {
-    const o = SAMPLE_OUTCOME[purpose]
-    const faceCount = Math.round(o.photos * (purpose === 'count' ? 6.2 : 1.8))
-    const session: Session = {
-      id: `s${Date.now()}`,
+  const refresh = useCallback(async () => {
+    if (hasApi()) setSessions((await api().listSessions()) as SessionSummary[])
+  }, [])
+
+  useEffect(() => {
+    if (view.name === 'home') void refresh()
+  }, [view.name, refresh])
+
+  async function startRun(purpose: Purpose, input: { name: string; source: string; settings: SessionMeta['settings'] }) {
+    const meta: SessionMeta = {
+      id: `s${Date.now().toString(36)}`,
       name: input.name,
       purpose,
       source: input.source,
       createdAt: new Date().toISOString(),
-      settings: input.settings,
-      photoCount: o.photos,
-      faceCount,
-      personCount: o.persons,
-      unmatchedCount: Math.round(faceCount * 0.06),
-      durationSec: o.duration
+      settings: input.settings
     }
-    setSessions((list) => [session, ...list])
-    setView({ name: 'run', session })
+    const jobId = await api().startSession(meta)
+    setView({ name: 'run', meta, jobId })
+  }
+
+  async function open(summary: SessionSummary) {
+    const session = (await api().getSession(summary.id)) as Session | null
+    if (session) setView({ name: 'results', session })
+    else setOpenError('Bu oturumun kaydı bulunamadı.')
+  }
+
+  if (!hasApi()) {
+    return (
+      <div className="shell">
+        <header className="titlebar">
+          <span className="wordmark">
+            <Mark /> Facet
+          </span>
+        </header>
+        <main className="screen">
+          <div className="screen-inner panel empty">Facet bir masaüstü uygulamasıdır. app klasöründe "npm run dev" ile başlatın.</div>
+        </main>
+      </div>
+    )
   }
 
   return (
@@ -65,27 +81,28 @@ export function App() {
 
       <main className="screen" key={view.name}>
         {view.name === 'home' && (
-          <Home
-            sessions={sessions}
-            onStart={(purpose) => setView({ name: 'setup', purpose })}
-            onOpen={(session) => setView({ name: 'results', session })}
-          />
+          <>
+            {openError && (
+              <div className="screen-inner" role="alert">
+                <p>{openError}</p>
+              </div>
+            )}
+            <Home sessions={sessions} onStart={(purpose) => setView({ name: 'setup', purpose })} onOpen={(s) => void open(s)} />
+          </>
         )}
         {view.name === 'setup' && (
           <Setup
             purpose={view.purpose}
             onBack={() => setView({ name: 'home' })}
-            onRun={(input) => startRun(view.purpose, input)}
+            onRun={(input) => void startRun(view.purpose, input)}
           />
         )}
         {view.name === 'run' && (
           <Run
-            session={view.session}
-            onDone={() => setView({ name: 'results', session: view.session })}
-            onCancel={() => {
-              setSessions((list) => list.filter((s) => s.id !== view.session.id))
-              setView({ name: 'setup', purpose: view.session.purpose })
-            }}
+            meta={view.meta}
+            jobId={view.jobId}
+            onDone={(session) => setView({ name: 'results', session })}
+            onBack={() => setView({ name: 'setup', purpose: view.meta.purpose })}
           />
         )}
         {view.name === 'results' && <Results session={view.session} onBack={() => setView({ name: 'home' })} />}

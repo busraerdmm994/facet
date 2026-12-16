@@ -1,9 +1,8 @@
 import { Fragment, useMemo, useState } from 'react'
-import { FaceGlyph } from '@/components/FaceGlyph'
 import { Icon } from '@/components/Icon'
-import { OTHER_COLOR, purposeInfo } from '@/data/catalog'
-import { peopleFor, rng } from '@/data/mock'
-import type { Person, Session } from '@/data/types'
+import { OTHER_COLOR, detectorName, purposeInfo, recognizerName } from '@/data/catalog'
+import { api, formatTime, personColor, personLabel } from '@/data/api'
+import type { MapPoint, Person, Session } from '@/data/types'
 
 type Tab = 'people' | 'map' | 'timeline'
 
@@ -12,21 +11,46 @@ interface Props {
   onBack: () => void
 }
 
-export function Results({ session, onBack }: Props) {
-  const [people, setPeople] = useState<Person[]>(() => peopleFor(session))
+/** Eski kayıtlarda renk sırası yoksa mevcut sıra kullanılır. */
+const withColors = (people: Person[]) => people.map((p, i) => ({ ...p, colorIndex: p.colorIndex ?? i }))
+
+export function Results({ session: initial, onBack }: Props) {
+  const [session, setSession] = useState<Session>(() => ({ ...initial, people: withColors(initial.people) }))
   const [tab, setTab] = useState<Tab>('people')
   const [notice, setNotice] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
   const info = purposeInfo(session.purpose)
-  const hiddenPeople = session.personCount - peopleFor(session).length
-  const personTotal = people.length + hiddenPeople
+  const people = session.people
+
+  async function persist(next: Session) {
+    setSession(next)
+    await api().updateSession(next.id, { people: next.people, map: next.map, personCount: next.people.length })
+  }
+
+  async function doExport() {
+    setExporting(true)
+    setNotice(null)
+    try {
+      const r = await api().exportSession(session.id, session.purpose === 'archive' ? 'folders' : 'report')
+      if (r) {
+        setNotice(
+          session.purpose === 'archive'
+            ? `${people.length} kişi klasörüne ${r.files} fotoğraf kopyalandı.`
+            : 'Rapor kaydedildi (CSV ve JSON).'
+        )
+      }
+    } catch (e) {
+      setNotice(`Dışa aktarılamadı: ${(e as Error).message}`)
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const tabs: { id: Tab; name: string }[] = [
     { id: 'people', name: 'Kişiler' },
     { id: 'map', name: 'Benzerlik haritası' },
     ...(session.purpose === 'video' ? [{ id: 'timeline' as Tab, name: 'Zaman çizelgesi' }] : [])
   ]
-
-  const exportLabel = session.purpose === 'archive' ? 'Kişi klasörlerine ayır' : 'Raporu kaydet'
 
   return (
     <div className="screen-inner">
@@ -40,7 +64,7 @@ export function Results({ session, onBack }: Props) {
             {session.name}, {info.title.toLocaleLowerCase('tr-TR')}
           </p>
           <div>
-            <span className="hero-number">{personTotal}</span>
+            <span className="hero-number">{people.length}</span>
             <span className="hero-unit">kişi</span>
           </div>
           <div className="hero-facts">
@@ -49,22 +73,28 @@ export function Results({ session, onBack }: Props) {
             </span>
             <span>
               <strong>
-                {session.purpose === 'video'
-                  ? formatTime(session.durationSec ?? 0)
-                  : session.photoCount.toLocaleString('tr-TR')}
+                {session.purpose === 'video' ? formatTime(session.durationSec ?? 0) : session.photoCount.toLocaleString('tr-TR')}
               </strong>{' '}
               {session.purpose === 'video' ? 'kayıt' : 'fotoğraf'}
             </span>
             <span>
               <strong>{session.unmatchedCount}</strong> yüz hiçbir kişiye eşleşmedi
             </span>
+            <span className="muted">
+              {detectorName(session.settings.detector)} ve {recognizerName(session.settings.recognizer)}, {session.elapsedSec.toFixed(0)} sn
+            </span>
           </div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
-          <button className="btn btn-primary" onClick={() => setNotice('Dışa aktarma, yüz işleme motoru bağlandığında çalışacak.')}>
-            <Icon name="export" size={16} /> {exportLabel}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, maxWidth: 320 }}>
+          <button className="btn btn-primary" onClick={doExport} disabled={exporting || people.length === 0}>
+            <Icon name="export" size={16} />
+            {exporting ? 'Aktarılıyor' : session.purpose === 'archive' ? 'Kişi klasörlerine ayır' : 'Raporu kaydet'}
           </button>
-          {notice && <span className="muted small" role="status">{notice}</span>}
+          {notice && (
+            <span className="muted small" role="status" style={{ textAlign: 'right' }}>
+              {notice}
+            </span>
+          )}
         </div>
       </div>
 
@@ -76,8 +106,13 @@ export function Results({ session, onBack }: Props) {
         ))}
       </div>
 
-      {tab === 'people' && <PeopleTab people={people} setPeople={setPeople} hiddenCount={hiddenPeople} />}
-      {tab === 'map' && <MapTab people={people} unmatched={session.unmatchedCount} seed={session.id} />}
+      {people.length === 0 && (
+        <div className="panel empty">
+          Hiçbir kişi ayrılamadı: her yüz eşleşmeyen yüzlere düştü. "Bir kişi için en az yüz" ayarını düşürüp yeniden dene.
+        </div>
+      )}
+      {tab === 'people' && people.length > 0 && <PeopleTab session={session} persist={persist} />}
+      {tab === 'map' && <MapTab people={people} points={session.map} unmatched={session.unmatchedCount} />}
       {tab === 'timeline' && <TimelineTab people={people} duration={session.durationSec ?? 0} />}
     </div>
   )
@@ -85,42 +120,47 @@ export function Results({ session, onBack }: Props) {
 
 /* ---------------- Kişiler ---------------- */
 
-function PeopleTab({
-  people,
-  setPeople,
-  hiddenCount
-}: {
-  people: Person[]
-  setPeople: (fn: (p: Person[]) => Person[]) => void
-  hiddenCount: number
-}) {
+function PeopleTab({ session, persist }: { session: Session; persist: (s: Session) => Promise<void> }) {
+  const people = session.people
   const [selected, setSelected] = useState<string[]>([])
   const [openId, setOpenId] = useState<string | null>(null)
   const open = people.find((p) => p.id === openId) ?? null
+  const openIndex = open ? people.indexOf(open) : -1
 
   function toggle(id: string) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
   }
 
-  function merge() {
-    setPeople((list) => {
-      const [keepId, ...rest] = selected
-      const keep = list.find((p) => p.id === keepId)!
-      const absorbed = list.filter((p) => rest.includes(p.id))
-      const merged: Person = {
-        ...keep,
-        name: keep.name ?? absorbed.find((p) => p.name)?.name ?? null,
-        faceCount: keep.faceCount + absorbed.reduce((a, p) => a + p.faceCount, 0),
-        faceSeeds: [...keep.faceSeeds, ...absorbed.flatMap((p) => p.faceSeeds)].slice(0, 16),
-        appearances: [...keep.appearances, ...absorbed.flatMap((p) => p.appearances)].sort((a, b) => a[0] - b[0])
-      }
-      return list.filter((p) => !rest.includes(p.id)).map((p) => (p.id === keepId ? merged : p))
+  async function merge() {
+    const [keepId, ...rest] = selected
+    const keepIdx = people.findIndex((p) => p.id === keepId)
+    const keep = people[keepIdx]
+    const absorbed = people.filter((p) => rest.includes(p.id))
+    const merged: Person = {
+      ...keep,
+      name: keep.name || absorbed.find((p) => p.name)?.name || null,
+      faceCount: keep.faceCount + absorbed.reduce((a, p) => a + p.faceCount, 0),
+      thumbs: [...keep.thumbs, ...absorbed.flatMap((p) => p.thumbs)].slice(0, 24),
+      sources: [...new Set([...keep.sources, ...absorbed.flatMap((p) => p.sources)])].sort(),
+      appearances: [...keep.appearances, ...absorbed.flatMap((p) => p.appearances)].sort((a, b) => a[0] - b[0])
+    }
+    const next = people.filter((p) => !rest.includes(p.id)).map((p) => (p.id === keepId ? merged : p))
+    // Harita noktalarının kişi sırası yeni diziye taşınır.
+    const remap = new Map<number, number>()
+    people.forEach((p, i) => {
+      const target = rest.includes(p.id) ? keepId : p.id
+      remap.set(i, next.findIndex((q) => q.id === target))
     })
+    const map = session.map.map((pt) => (pt.p < 0 ? pt : { ...pt, p: remap.get(pt.p) ?? pt.p }))
     setSelected([])
+    if (keepIdx >= 0) setOpenId(keepId)
+    await persist({ ...session, people: next, map })
   }
 
-  function rename(id: string, name: string) {
-    setPeople((list) => list.map((p) => (p.id === id ? { ...p, name: name.trim() || null } : p)))
+  async function rename(id: string, name: string) {
+    const clean = name.trim() || null
+    if ((people.find((p) => p.id === id)?.name || null) === clean) return
+    await persist({ ...session, people: people.map((p) => (p.id === id ? { ...p, name: clean } : p)) })
   }
 
   return (
@@ -166,13 +206,17 @@ function PeopleTab({
                 }}
               >
                 <div className="person-faces">
-                  {p.faceSeeds.slice(0, 3).map((s) => (
-                    <FaceGlyph key={s} seed={s} identity={p.identity} tint={p.color} />
-                  ))}
+                  {[0, 1, 2].map((k) =>
+                    p.thumbs[k] ? (
+                      <img key={k} className="face" src={p.thumbs[k]} alt="" />
+                    ) : (
+                      <span key={k} className="face" style={{ background: 'var(--line-soft)' }} />
+                    )
+                  )}
                 </div>
                 <div className="person-meta">
-                  <span className="swatch" style={{ background: p.color }} />
-                  <span className={`person-name${p.name ? '' : ' unnamed'}`}>{p.name ?? `Kişi ${i + 1}`}</span>
+                  <span className="swatch" style={{ background: personColor(p, i) }} />
+                  <span className={`person-name${p.name ? '' : ' unnamed'}`}>{personLabel(p, i)}</span>
                   <span className="person-count">{p.faceCount}</span>
                 </div>
                 <button
@@ -189,27 +233,19 @@ function PeopleTab({
               </div>
             )
           })}
-          {hiddenCount > 0 && (
-            <div className="person" style={{ display: 'grid', placeItems: 'center', cursor: 'default', minHeight: 180 }}>
-              <span className="muted" style={{ textAlign: 'center' }}>
-                <strong style={{ color: 'var(--ink)', fontSize: 22, display: 'block' }}>+{hiddenCount}</strong>
-                kişi daha
-              </span>
-            </div>
-          )}
         </div>
 
         {open && (
           <aside className="panel detail" aria-label="Kişi ayrıntısı">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="swatch" style={{ background: open.color, width: 12, height: 12 }} />
+              <span className="swatch" style={{ background: personColor(open, openIndex), width: 12, height: 12 }} />
               <input
                 key={open.id}
                 className="text-input"
                 defaultValue={open.name ?? ''}
                 placeholder="İsim ver"
                 aria-label="Kişinin adı"
-                onBlur={(e) => rename(open.id, e.target.value)}
+                onBlur={(e) => void rename(open.id, e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
               />
               <button className="btn btn-quiet" style={{ padding: 8 }} aria-label="Kapat" onClick={() => setOpenId(null)}>
@@ -217,90 +253,87 @@ function PeopleTab({
               </button>
             </div>
             <p className="muted" style={{ margin: '10px 0 0' }}>
-              {open.faceCount} yüz. Yanlış eklenmiş bir yüz görürsen üzerine tıklayıp gruptan çıkarabileceksin.
+              {open.faceCount} yüz, {open.sources.length} {session.purpose === 'video' ? 'kayıt' : 'fotoğraf'}. En temsil edici yüzler önce.
             </p>
             <div className="detail-grid">
-              {open.faceSeeds.map((s) => (
-                <FaceGlyph key={s} seed={s} identity={open.identity} tint={open.color} />
+              {open.thumbs.map((src, k) => (
+                <img key={k} className="face" src={src} alt="" />
               ))}
             </div>
           </aside>
         )}
       </div>
+
+      {session.unmatchedThumbs.length > 0 && (
+        <section style={{ marginTop: 32 }}>
+          <h2 className="h2" style={{ fontSize: 15 }}>
+            Eşleşmeyen yüzler
+          </h2>
+          <p className="muted small" style={{ margin: '4px 0 10px' }}>
+            Hiçbir kişiye yeterince benzemeyen ya da tek görünen yüzler. Arka plandaki insanlar çoğunlukla buraya düşer.
+          </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {session.unmatchedThumbs.map((src, k) => (
+              <img key={k} src={src} alt="" style={{ width: 52, height: 52, borderRadius: 6, opacity: 0.85 }} />
+            ))}
+          </div>
+        </section>
+      )}
     </>
   )
 }
 
 /* ---------------- Benzerlik haritası ---------------- */
 
-interface Dot {
-  x: number
-  y: number
-  person: Person | null
-}
-
-function MapTab({ people, unmatched, seed }: { people: Person[]; unmatched: number; seed: string }) {
-  const [focus, setFocus] = useState<string | null>(null)
-  const [hover, setHover] = useState<{ dot: Dot; px: number; py: number } | null>(null)
+function MapTab({ people, points, unmatched }: { people: Person[]; points: MapPoint[]; unmatched: number }) {
+  const [focus, setFocus] = useState<number | null>(null)
+  const [hover, setHover] = useState<{ pt: MapPoint; px: number; py: number } | null>(null)
   const W = 720
   const H = 470
-
-  const dots = useMemo(() => {
-    const r = rng([...seed].reduce((a, c) => a + c.charCodeAt(0), 99))
-    const gauss = () => {
-      const u = 1 - r()
-      const v = r()
-      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)
-    }
-    const out: Dot[] = []
-    for (const p of people) {
-      const n = Math.min(p.faceCount, 70)
-      for (let i = 0; i < n; i++) {
-        out.push({ x: p.center[0] + gauss() * 0.032, y: p.center[1] + gauss() * 0.032, person: p })
-      }
-    }
-    for (let i = 0; i < Math.min(unmatched, 50); i++) {
-      out.push({ x: 0.08 + r() * 0.84, y: 0.08 + r() * 0.84, person: null })
-    }
-    return out
-  }, [people, unmatched, seed])
-
   const sx = (x: number) => 20 + x * (W - 40)
   const sy = (y: number) => 20 + y * (H - 40)
+  // Eşleşmeyenler altta, kişiler üstte çizilir.
+  const ordered = useMemo(() => [...points].sort((a, b) => (a.p < 0 ? -1 : 0) - (b.p < 0 ? -1 : 0)), [points])
 
   return (
     <div className="map-wrap">
       <div className="chart-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+        <div style={{ marginBottom: 6 }}>
           <span className="muted">
-            Her nokta bir yüz. Birbirine benzeyen yüzler yan yana düşer, her renk bir kişi.
+            Her nokta bir yüz. Yüz vektörleri PCA ile iki boyuta indirildi: birbirine benzeyen yüzler yan yana düşer.
           </span>
-          <span className="muted small">Örnek veri</span>
         </div>
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', display: 'block' }} role="img" aria-label="Yüzlerin 2 boyutlu benzerlik haritası" onMouseLeave={() => setHover(null)}>
-          {dots.map((d, i) => {
-            const dim = focus && d.person?.id !== focus
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ width: '100%', display: 'block' }}
+          role="img"
+          aria-label="Yüzlerin 2 boyutlu benzerlik haritası"
+          onMouseLeave={() => setHover(null)}
+        >
+          {ordered.map((pt, i) => {
+            const person = pt.p >= 0 ? people[pt.p] : null
+            const dim = focus !== null && pt.p !== focus
             return (
               <circle
                 key={i}
-                cx={sx(d.x)}
-                cy={sy(d.y)}
-                r={d.person ? 4.5 : 3.5}
-                fill={d.person ? d.person.color : 'none'}
-                stroke={d.person ? '#fff' : OTHER_COLOR}
-                strokeWidth={d.person ? 1.5 : 1.3}
-                opacity={dim ? 0.12 : 1}
-                onMouseEnter={() => setHover({ dot: d, px: sx(d.x) / W, py: sy(d.y) / H })}
+                cx={sx(pt.x)}
+                cy={sy(pt.y)}
+                r={person ? 4.5 : 3.5}
+                fill={person ? personColor(person, pt.p) : 'none'}
+                stroke={person ? '#fff' : OTHER_COLOR}
+                strokeWidth={person ? 1.5 : 1.3}
+                opacity={dim ? 0.1 : 1}
+                onMouseEnter={() => setHover({ pt, px: sx(pt.x) / W, py: sy(pt.y) / H })}
               />
             )
           })}
         </svg>
         {hover && (
-          <div className="tooltip" style={{ left: `calc(16px + ${hover.px} * (100% - 32px))`, top: `calc(46px + ${hover.py} * (100% - 62px))` }}>
-            {hover.dot.person ? (
+          <div className="tooltip" style={{ left: `calc(16px + ${hover.px} * (100% - 32px))`, top: `calc(40px + ${hover.py} * (100% - 56px))` }}>
+            {hover.pt.p >= 0 && people[hover.pt.p] ? (
               <>
-                <strong>{hover.dot.person.name ?? 'İsimsiz kişi'}</strong>{' '}
-                <span className="muted">{hover.dot.person.faceCount} yüz</span>
+                <strong>{personLabel(people[hover.pt.p], hover.pt.p)}</strong>{' '}
+                <span className="muted">{people[hover.pt.p].faceCount} yüz</span>
               </>
             ) : (
               <span>Hiçbir kişiye eşleşmedi</span>
@@ -312,15 +345,15 @@ function MapTab({ people, unmatched, seed }: { people: Person[]; unmatched: numb
         {people.map((p, i) => (
           <li key={p.id}>
             <button
-              className={focus === p.id ? 'on' : ''}
-              aria-pressed={focus === p.id}
-              onMouseEnter={() => setFocus(p.id)}
+              className={focus === i ? 'on' : ''}
+              aria-pressed={focus === i}
+              onMouseEnter={() => setFocus(i)}
               onMouseLeave={() => setFocus(null)}
-              onFocus={() => setFocus(p.id)}
+              onFocus={() => setFocus(i)}
               onBlur={() => setFocus(null)}
             >
-              <span className="swatch" style={{ background: p.color }} />
-              <span>{p.name ?? `Kişi ${i + 1}`}</span>
+              <span className="swatch" style={{ background: personColor(p, i) }} />
+              <span>{personLabel(p, i)}</span>
               <span className="count">{p.faceCount}</span>
             </button>
           </li>
@@ -341,21 +374,21 @@ function MapTab({ people, unmatched, seed }: { people: Person[]; unmatched: numb
 
 function TimelineTab({ people, duration }: { people: Person[]; duration: number }) {
   const [hover, setHover] = useState<{ label: string; range: [number, number]; x: number; y: number } | null>(null)
-  const ticks = Array.from({ length: 7 }, (_, i) => (duration / 6) * i)
+  const span = Math.max(duration, 1)
+  const ticks = Array.from({ length: 7 }, (_, i) => (span / 6) * i)
   const screenTime = (p: Person) => p.appearances.reduce((a, [s, e]) => a + (e - s), 0)
-  const rows = [...people].sort((a, b) => screenTime(b) - screenTime(a))
+  const rows = people.map((p, i) => ({ p, i })).sort((a, b) => screenTime(b.p) - screenTime(a.p))
 
   return (
     <div className="chart-card" style={{ paddingTop: 20 }} onMouseLeave={() => setHover(null)}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14 }}>
-        <span className="muted">Kişiler ekranda en uzun kalandan en kısaya sıralı.</span>
-        <span className="muted small">Örnek veri</span>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr 90px', gap: '10px 16px', alignItems: 'center' }}>
+      <p className="muted" style={{ margin: '0 0 14px' }}>
+        Kişiler ekranda en uzun kalandan en kısaya sıralı.
+      </p>
+      <div style={{ display: 'grid', gridTemplateColumns: '170px 1fr 90px', gap: '10px 16px', alignItems: 'center' }}>
         <span />
         <div style={{ position: 'relative', height: 16 }}>
           {ticks.map((t) => (
-            <span key={t} className="muted small" style={{ position: 'absolute', left: `${(t / duration) * 100}%`, transform: 'translateX(-50%)' }}>
+            <span key={t} className="muted small" style={{ position: 'absolute', left: `${(t / span) * 100}%`, transform: 'translateX(-50%)' }}>
               {formatTime(t)}
             </span>
           ))}
@@ -363,14 +396,13 @@ function TimelineTab({ people, duration }: { people: Person[]; duration: number 
         <span className="muted small" style={{ textAlign: 'right' }}>
           Ekranda
         </span>
-        {rows.map((p) => {
-          const label = p.name ?? `Kişi ${people.indexOf(p) + 1}`
+        {rows.map(({ p, i }) => {
+          const label = personLabel(p, i)
+          const color = personColor(p, i)
           return (
             <Fragment key={p.id}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                <span style={{ width: 28, height: 32, flex: 'none' }}>
-                  <FaceGlyph seed={p.faceSeeds[0]} identity={p.identity} tint={p.color} />
-                </span>
+                {p.thumbs[0] && <img src={p.thumbs[0]} alt="" style={{ width: 30, height: 30, borderRadius: 6, flex: 'none' }} />}
                 <span className="person-name">{label}</span>
               </span>
               <div style={{ position: 'relative', height: 14, background: 'var(--line-soft)', borderRadius: 4 }}>
@@ -384,13 +416,12 @@ function TimelineTab({ people, duration }: { people: Person[]; duration: number 
                     }}
                     style={{
                       position: 'absolute',
-                      left: `${(s / duration) * 100}%`,
-                      width: `max(4px, calc(${((e - s) / duration) * 100}% - 2px))`,
+                      left: `${(s / span) * 100}%`,
+                      width: `max(4px, calc(${((e - s) / span) * 100}% - 2px))`,
                       top: -3,
                       bottom: -3,
-                      background: p.color,
-                      borderRadius: 4,
-                      cursor: 'default'
+                      background: color,
+                      borderRadius: 4
                     }}
                   />
                 ))}
@@ -410,10 +441,4 @@ function TimelineTab({ people, duration }: { people: Person[]; duration: number 
       )}
     </div>
   )
-}
-
-function formatTime(sec: number): string {
-  const m = Math.floor(sec / 60)
-  const s = Math.floor(sec % 60)
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }

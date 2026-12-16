@@ -52,8 +52,11 @@ def umeyama(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
 
 
 def align_face(image: np.ndarray, landmarks: np.ndarray, size: int = 112) -> np.ndarray:
-    """Landmark'lara göre yüzü şablona hizalayıp size x size kırpma döner."""
-    template = ARCFACE_TEMPLATE * (size / 112.0)
+    """Landmark'lara göre yüzü şablona hizalayıp size x size kırpma döner.
+
+    5 nokta verilirse tam şablon, yalnızca 2 göz verilirse (Haar) şablonun göz noktaları kullanılır.
+    """
+    template = ARCFACE_TEMPLATE[: len(landmarks)] * (size / 112.0)
     M = umeyama(landmarks, template)
     return cv2.warpAffine(image, M, (size, size), borderMode=cv2.BORDER_REPLICATE)
 

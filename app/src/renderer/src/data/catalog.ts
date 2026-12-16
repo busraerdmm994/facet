@@ -19,9 +19,9 @@ export const PURPOSES: PurposeInfo[] = [
     sourceLabel: 'Fotoğraf klasörü',
     outcome: 'Kişi başına klasörler halinde dışa aktarılır.',
     defaults: {
-      detector: 'retinaface',
+      detector: 'yunet',
       recognizer: 'arcface',
-      reducer: 'umap',
+      reducer: 'pca',
       minClusterSize: 3,
       minSamples: 2,
       qualityThreshold: 0.45,
@@ -56,8 +56,8 @@ export const PURPOSES: PurposeInfo[] = [
     outcome: 'Kişi başına görünme aralıkları ve ekran süresi.',
     defaults: {
       detector: 'yunet',
-      recognizer: 'facenet',
-      reducer: 'umap',
+      recognizer: 'sface',
+      reducer: 'pca',
       minClusterSize: 8,
       minSamples: 4,
       qualityThreshold: 0.55,
@@ -70,22 +70,24 @@ export const PURPOSES: PurposeInfo[] = [
 export const purposeInfo = (id: Purpose): PurposeInfo => PURPOSES.find((p) => p.id === id)!
 
 export const DETECTORS: { id: Detector; name: string; note: string }[] = [
-  { id: 'yunet', name: 'YuNet', note: 'Hızlı, küçük. Uzun videolar için iyi.' },
-  { id: 'retinaface', name: 'RetinaFace', note: 'Yan profil ve küçük yüzlerde daha başarılı, daha yavaş.' },
-  { id: 'mtcnn', name: 'MTCNN', note: 'Klasik, üç aşamalı ağ. Karşılaştırma için.' }
+  { id: 'yunet', name: 'YuNet', note: 'Derin ağ, 5 yüz noktası verir. Yan dönük ve küçük yüzlerde iyi.' },
+  { id: 'haar', name: 'Haar (Viola-Jones)', note: 'Klasik yöntem. Hızlı ama yalnızca karşıdan yüzlerde güvenilir.' }
 ]
 
 export const RECOGNIZERS: { id: Recognizer; name: string; note: string }[] = [
-  { id: 'arcface', name: 'ArcFace', note: '512 boyutlu vektör, genel olarak en ayırt edici.' },
-  { id: 'facenet', name: 'FaceNet', note: '128 boyutlu vektör, hafif ve hızlı.' },
-  { id: 'auraface', name: 'AuraFace', note: 'Açık lisanslı ArcFace türevi.' }
+  { id: 'arcface', name: 'ArcFace', note: '512 boyutlu vektör (AuraFace ağırlıkları). En ayırt edici, en yavaş.' },
+  { id: 'sface', name: 'SFace', note: '128 boyutlu vektör. ArcFace\'e yakın başarı, çok daha hızlı.' },
+  { id: 'eigenfaces', name: 'Eigenfaces', note: 'Klasik PCA yöntemi, ağ kullanmaz. Karşılaştırma için.' }
 ]
 
 export const REDUCERS: { id: Reducer; name: string; note: string }[] = [
   { id: 'none', name: 'Yok', note: 'Vektörler olduğu gibi kümelenir.' },
-  { id: 'pca', name: 'PCA', note: 'Doğrusal, hızlı, tekrarlanabilir.' },
-  { id: 'umap', name: 'UMAP', note: 'Doğrusal olmayan, kişileri daha net ayırır.' }
+  { id: 'pca', name: 'PCA', note: '32 boyuta doğrusal indirgeme. Gürültüyü azaltır.' }
 ]
+
+export const detectorName = (id: string) => DETECTORS.find((d) => d.id === id)?.name ?? id
+export const recognizerName = (id: string) => RECOGNIZERS.find((d) => d.id === id)?.name ?? id
+export const reducerName = (id: string) => REDUCERS.find((d) => d.id === id)?.name ?? id
 
 export const STAGES: Stage[] = [
   { id: 'preprocess', title: 'Ön işleme', detail: 'Boyutlandırma, CLAHE ile aydınlatma düzeltme' },

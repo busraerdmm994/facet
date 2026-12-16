@@ -295,7 +295,7 @@ select {
 
 .recent-row {
   display: grid;
-  grid-template-columns: 44px 1.6fr 1fr 1fr 120px;
+  grid-template-columns: 76px 1.6fr 1fr 1fr 120px;
   align-items: center;
   gap: 16px;
   width: 100%;
@@ -321,6 +321,19 @@ select {
   display: grid;
   place-items: center;
   color: var(--ink-2);
+}
+
+.recent-cover {
+  display: flex;
+}
+
+.recent-cover img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid var(--table);
+  object-fit: cover;
+  margin-right: -12px;
 }
 
 /* ---------- Kurulum ---------- */
