@@ -26,18 +26,27 @@ engine/   Python yüz işleme motoru
 ### Pipeline
 
 1. **Ön işleme:** boyutlandırma, CLAHE ile aydınlatma düzeltme (`preprocess.py`)
-2. **Yüz tespiti:** YuNet / RetinaFace / MTCNN (`models.py`, sözleşme hazır)
-3. **Hizalama:** 5 landmark'tan Umeyama yöntemiyle benzerlik dönüşümü, SVD ile elle (`align.py`)
+2. **Yüz tespiti:** YuNet (derin, 5 landmark) ya da Haar kaskadı / Viola-Jones (klasik) (`models.py`)
+3. **Hizalama:** landmark'lardan Umeyama yöntemiyle benzerlik dönüşümü, SVD ile elle (`align.py`)
 4. **Kalite filtresi:** Laplacian varyansı, pozlama, boyut (`quality.py`)
-5. **Öznitelik çıkarımı:** ArcFace / FaceNet / AuraFace (`models.py`, sözleşme hazır)
-6. **Boyut indirgeme:** SVD ile elle yazılmış PCA, isteğe bağlı UMAP (`reduce.py`)
+5. **Öznitelik çıkarımı:** ArcFace (AuraFace ağırlıkları, 512), SFace (128) ya da klasik Eigenfaces (`models.py`)
+6. **Boyut indirgeme:** SVD ile elle yazılmış PCA (`reduce.py`)
 7. **Kümeleme:** HDBSCAN (`cluster.py`)
-8. **Değerlendirme:** purity, ARI, NMI, karışıklık tablosundan elle (`metrics.py`)
+8. **Değerlendirme:** purity, ARI, NMI, karışıklık tablosundan elle (`metrics.py`, `evaluate.py`)
 
-## Durum
+Electron, motoru alt süreç olarak başlatır ve onunla stdin/stdout üzerinden JSON satırlarıyla
+konuşur (`engine/facet_engine/server.py`, `app/src/main/engine.ts`). Oturumlar kullanıcı veri
+klasöründe (`%APPDATA%\Facet\facet-data`) saklanır.
 
-- Arayüz tüm ekranlarıyla çalışıyor ama **örnek veriyle**. Motor henüz arayüze bağlı değil.
-- Motorda sayısal modüller yazıldı ve testli. Tespit ve tanıma modelleri (ONNX) henüz bağlanmadı.
+## Kurulum
+
+Model dosyaları için `engine/models/README.md`'ye bakın. Laboratuvar ve deneme için LFW'den
+"her klasör bir kişi" yapısında bir alt küme hazırlanabilir:
+
+```powershell
+cd engine
+.\.venv\Scripts\python.exe scripts\make_lfw_subset.py --out datasets\lfw_subset --people 30 --per-person 12
+```
 
 ## Çalıştırma
 
