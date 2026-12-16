@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
-import { Engine } from './engine'
+import { existsSync } from 'node:fs'
+import { Engine, engineDir } from './engine'
 import { deleteSession, getLab, getSession, listSessions, saveLab, saveSession } from './store'
 
 const TABLE = '#E9EDF2'
@@ -134,6 +135,12 @@ ipcMain.handle('lab:start', (_event, input: { root: string; detectors: string[];
 })
 
 ipcMain.handle('lab:get', () => getLab())
+
+/** scripts/make_lfw_subset.py ile hazırlanan örnek veri seti varsa yolunu döner. */
+ipcMain.handle('lab:sample', () => {
+  const path = join(engineDir(), 'datasets', 'lfw_subset')
+  return existsSync(path) ? path : null
+})
 
 app.whenReady().then(() => {
   createWindow()

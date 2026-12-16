@@ -92,8 +92,17 @@ def run_lab(
 
     # Poz alt kümesi: YuNet landmark'larıyla bir kez, dedektörden bağımsız belirlenir.
     yunet = get_detector("yunet")
+    # İlerleme birimi: poz taraması 1, her dedektör x koşul taraması 1, her tanıma adımı 1
+    steps = 1 + len(detectors) * 3 * (1 + len(embedders))
+    step = 0.0
+
+    def tick(label: dict, frac: float = 0.0) -> None:
+        emit({"type": "progress", **label, "done": round(step + frac, 3), "total": steps})
+
     yaws = {}
     for k, (_, img) in enumerate(images):
+        if k % 20 == 0:
+            tick({"stage": "pose"}, k / len(images))
         dets = yunet.detect(img)
         if dets:
             yaws[k] = yaw_score(max(dets, key=lambda d: d.box[2] * d.box[3]).landmarks)
@@ -102,8 +111,7 @@ def run_lab(
         cut = float(np.quantile(list(yaws.values()), 0.65))
         pose_images = {k for k, y in yaws.items() if y >= cut}
 
-    steps = len(detectors) * 3 * len(embedders)  # pose, normal görüntüleri yeniden kullanır
-    step = 0
+    step += 1
     rows: dict[tuple[str, str, str], dict] = {}
 
     for det_name in detectors:
@@ -117,6 +125,8 @@ def run_lab(
             for k, (name, img) in enumerate(images):
                 if cancel.is_set():
                     raise Cancelled()
+                if k % 20 == 0:
+                    tick({"stage": "detect", "detector": det_name, "condition": condition}, k / len(images))
                 src = _degrade(img, condition, clean_box.get(k))
                 src = clahe_luminance(src)
                 dets = detector.detect(src)
@@ -130,8 +140,8 @@ def run_lab(
                 labels.append(name)
                 owners.append(k)
             per_condition[condition] = (crops, labels, owners, found)
-            emit({"type": "progress", "stage": "detect", "detector": det_name, "condition": condition,
-                  "done": step, "total": steps, "seconds": round(time.perf_counter() - t0, 1)})
+            step += 1
+            tick({"stage": "detect", "detector": det_name, "condition": condition})
 
         # Poz: normal koşulda, yan dönük fotoğraflardan gelen yüzler
         crops, labels, owners, _ = per_condition["normal"]
@@ -153,8 +163,7 @@ def run_lab(
                 if condition == "normal" and crops:
                     speed = (time.perf_counter() - t0) / len(crops) * 100
                 step += 1
-                emit({"type": "progress", "stage": "embed", "detector": det_name, "embedder": emb_name,
-                      "condition": condition, "done": step, "total": steps})
+                tick({"stage": "embed", "detector": det_name, "embedder": emb_name, "condition": condition})
             if "pose" in per_condition:
                 vectors["pose"] = vectors["normal"][pose_keep]
 

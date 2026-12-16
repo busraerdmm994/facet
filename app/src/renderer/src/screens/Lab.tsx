@@ -34,8 +34,6 @@ export function Lab() {
       })
   }, [])
 
-  if (!loaded) return null
-
   const value = (r: LabRow, c: Condition, m: number) => r.scores[c]?.[m] ?? -1
   const rows = lab ? [...lab.rows].sort((a, b) => value(b, condition, sortBy) - value(a, condition, sortBy)) : []
   const best = rows.find((r) => r.scores[condition])
@@ -68,7 +66,7 @@ export function Lab() {
         />
       )}
 
-      {!lab && !setupOpen && (
+      {loaded && !lab && !setupOpen && (
         <div className="panel empty" style={{ marginTop: 22 }}>
           Henüz bir karşılaştırma yok. "Yeni karşılaştırma" ile etiketli bir veri seti seçerek başla.
         </div>
@@ -125,7 +123,7 @@ export function Lab() {
                         </button>
                       </th>
                     ))}
-                    <th style={{ textAlign: 'right' }} title="Tanıma modelinin 100 yüzü vektörleme süresi">
+                    <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }} title="Tanıma modelinin 100 yüzü vektörleme süresi">
                       100 yüz
                     </th>
                   </tr>
@@ -168,7 +166,7 @@ export function Lab() {
               </table>
             </div>
 
-            <Robustness rows={lab.rows} metric={sortBy} />
+            <Robustness rows={lab.rows} metric={sortBy} focus={best ? lab.rows.indexOf(best) : null} />
           </div>
         </>
       )}
@@ -184,11 +182,18 @@ function LabSetup({ onCancel, onDone }: { onCancel: () => void; onDone: (l: LabR
   const [jobId, setJobId] = useState<string | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number; label: string }>({ done: 0, total: 1, label: '' })
   const [error, setError] = useState<string | null>(null)
+  const [sample, setSample] = useState<string | null>(null)
+
+  useEffect(() => {
+    void api().sampleDataset().then(setSample)
+  }, [])
 
   useJob(jobId, {
     progress: (p) => {
       const label =
-        p['stage'] === 'detect'
+        p['stage'] === 'pose'
+          ? 'Yan dönük fotoğraflar belirleniyor'
+          : p['stage'] === 'detect'
           ? `${detectorName(String(p['detector']))} ile yüzler aranıyor (${conditionName(p['condition'])})`
           : `${detectorName(String(p['detector']))} + ${recognizerName(String(p['embedder']))} vektörleri (${conditionName(p['condition'])})`
       setProgress({ done: Number(p['done']), total: Number(p['total']), label })
@@ -245,6 +250,11 @@ function LabSetup({ onCancel, onDone }: { onCancel: () => void; onDone: (l: LabR
           </span>
           <span className="muted small">{root ? 'Değiştir' : 'Gözat'}</span>
         </button>
+        {sample && root !== sample && (
+          <button className="btn btn-quiet small" style={{ alignSelf: 'flex-start', marginLeft: -10 }} onClick={() => setRoot(sample)}>
+            Örnek veri setini kullan (LFW alt kümesi)
+          </button>
+        )}
       </div>
       <CheckGroup label="Yüz tespit" options={DETECTORS} value={detectors} onToggle={(id) => toggle(detectors, setDetectors, id)} />
       <CheckGroup label="Yüz tanıma" options={RECOGNIZERS} value={embedders} onToggle={(id) => toggle(embedders, setEmbedders, id)} />
@@ -300,13 +310,15 @@ function CheckGroup({
 }
 
 /** Her kombinasyonun koşullar boyunca nasıl değiştiğini gösteren çizgi grafiği. */
-function Robustness({ rows, metric }: { rows: LabRow[]; metric: 0 | 1 | 2 }) {
+function Robustness({ rows, metric, focus }: { rows: LabRow[]; metric: 0 | 1 | 2; focus: number | null }) {
   const W = 360
   const H = 250
-  const pad = { l: 34, r: 46, t: 14, b: 30 }
+  const pad = { l: 34, r: 46, t: 26, b: 30 }
   const x = (i: number) => pad.l + (i / (CONDITIONS.length - 1)) * (W - pad.l - pad.r)
   const y = (v: number) => pad.t + (1 - Math.max(0, v)) * (H - pad.t - pad.b)
-  const [hover, setHover] = useState<number | null>(null)
+  const [hovered, setHover] = useState<number | null>(null)
+  // Fare bir çizgide değilken tablodaki en iyi kombinasyon öne çıkar
+  const hover = hovered ?? (focus !== null && focus >= 0 ? focus : null)
   const metricName = METRICS[metric].name
 
   return (
@@ -331,11 +343,13 @@ function Robustness({ rows, metric }: { rows: LabRow[]; metric: 0 | 1 | 2 }) {
             {c.name}
           </text>
         ))}
-        {rows.map((r, ri) => {
+        {/* Vurgulanan çizgi en üstte çizilsin diye en sona alınır */}
+        {rows.map((_, i) => i).sort((a, b) => Number(a === hover) - Number(b === hover)).map((ri) => {
+          const r = rows[ri]
           const pts = CONDITIONS.flatMap((c, i) => (r.scores[c.id] ? [[x(i), y(r.scores[c.id]![metric]), i] as const] : []))
           const line = pts.map((p) => `${p[0]},${p[1]}`).join(' ')
           const on = hover === ri
-          const dim = hover !== null && !on
+          const dim = hovered !== null && !on
           return (
             <g key={ri} onMouseEnter={() => setHover(ri)} onMouseLeave={() => setHover(null)}>
               <polyline points={line} fill="none" stroke="transparent" strokeWidth="12" />
@@ -363,6 +377,7 @@ function Robustness({ rows, metric }: { rows: LabRow[]; metric: 0 | 1 | 2 }) {
       <p className="small" style={{ margin: '6px 0 0', minHeight: 20 }}>
         {hover !== null ? (
           <strong>
+            {hovered === null && 'En iyi: '}
             {combo(rows[hover])}, {reducerName(rows[hover].reducer)}
           </strong>
         ) : (

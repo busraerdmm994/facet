@@ -17,6 +17,7 @@ const api = {
 
   startLab: (input: unknown): Promise<string> => ipcRenderer.invoke('lab:start', input),
   getLab: (): Promise<unknown | null> => ipcRenderer.invoke('lab:get'),
+  sampleDataset: (): Promise<string | null> => ipcRenderer.invoke('lab:sample'),
 
   /** İş olaylarını dinler; dinlemeyi bırakmak için dönen fonksiyon çağrılır. */
   onJob: (listener: (channel: JobChannel, payload: unknown) => void): (() => void) => {
