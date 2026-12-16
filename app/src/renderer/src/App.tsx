@@ -29,6 +29,20 @@ export function App() {
     if (view.name === 'home') void refresh()
   }, [view.name, refresh])
 
+  // Arka planda biten bir gruplama ve pencereye geri dönüş de listeyi tazeler.
+  useEffect(() => {
+    if (!hasApi()) return
+    const onFocus = () => void refresh()
+    window.addEventListener('focus', onFocus)
+    const off = api().onJob((channel) => {
+      if (channel === 'job:done') void refresh()
+    })
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      off()
+    }
+  }, [refresh])
+
   async function startRun(purpose: Purpose, input: { name: string; source: string; settings: SessionMeta['settings'] }) {
     const meta: SessionMeta = {
       id: `s${Date.now().toString(36)}`,
@@ -70,7 +84,10 @@ export function App() {
           <Mark /> Facet
         </span>
         <nav aria-label="Bölümler">
-          <button className="navlink" aria-current={place === 'sessions' ? 'page' : undefined} onClick={() => setView({ name: 'home' })}>
+          <button className="navlink" aria-current={place === 'sessions' ? 'page' : undefined} onClick={() => {
+              setView({ name: 'home' })
+              void refresh()
+            }}>
             Oturumlar
           </button>
           <button className="navlink" aria-current={place === 'lab' ? 'page' : undefined} onClick={() => setView({ name: 'lab' })}>

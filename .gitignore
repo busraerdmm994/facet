@@ -8,3 +8,4 @@ __pycache__/
 .claude/
 engine/models/*.onnx
 engine/datasets/
+sunum/
