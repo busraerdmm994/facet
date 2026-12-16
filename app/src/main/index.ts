@@ -19,6 +19,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: TABLE,
     title: 'Facet',
+    icon: join(app.getAppPath(), 'build', 'icon.ico'),
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: TABLE, symbolColor: INK, height: 44 },
     webPreferences: {
