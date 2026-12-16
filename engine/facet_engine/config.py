@@ -21,6 +21,8 @@ class PipelineSettings:
     quality_threshold: float = 0.45
     light_correction: bool = True
     frames_per_second: int = 2
+    #: HDBSCAN'den sonra "aynı kişi / sor / yeni kişi" eşik adımı (threshold.py).
+    threshold_step: bool = True
     #: PCA/UMAP hedef boyutu.
     reduced_dim: int = 32
 

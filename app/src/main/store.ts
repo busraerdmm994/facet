@@ -33,9 +33,10 @@ export async function listSessions(): Promise<unknown[]> {
   for (const f of files) {
     try {
       const s = JSON.parse(await readFile(join(sessionsDir(), f), 'utf8'))
-      const { people, map, unmatchedThumbs, ...summary } = s
+      const { people, map, unmatchedThumbs, review, ...summary } = s
       void map
       void unmatchedThumbs
+      void review
       out.push({ ...summary, cover: (people ?? []).slice(0, 4).map((p: { thumbs: string[] }) => p.thumbs[0]) })
     } catch {
       // Bozuk dosya: listede gösterilmez.

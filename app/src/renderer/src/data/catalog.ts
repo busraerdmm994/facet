@@ -26,6 +26,7 @@ export const PURPOSES: PurposeInfo[] = [
       minSamples: 2,
       qualityThreshold: 0.45,
       lightCorrection: true,
+      thresholdStep: true,
       framesPerSecond: 2
     }
   },
@@ -44,6 +45,7 @@ export const PURPOSES: PurposeInfo[] = [
       minSamples: 1,
       qualityThreshold: 0.35,
       lightCorrection: true,
+      thresholdStep: true,
       framesPerSecond: 2
     }
   },
@@ -62,6 +64,7 @@ export const PURPOSES: PurposeInfo[] = [
       minSamples: 4,
       qualityThreshold: 0.55,
       lightCorrection: true,
+      thresholdStep: true,
       framesPerSecond: 3
     }
   }
@@ -114,3 +117,9 @@ export const PERSON_COLORS = [
 ]
 
 export const OTHER_COLOR = '#8C95A4'
+
+/** Kontrol sorularının kararsız bölgesi (motor: review.REVIEW_ZONES, LFW'de ölçüldü). */
+export const REVIEW_ZONES: Partial<Record<Recognizer, [number, number]>> = {
+  arcface: [0.25, 0.4],
+  sface: [0.35, 0.5]
+}

@@ -39,6 +39,7 @@ SETTING_KEYS = {
     "qualityThreshold": "quality_threshold",
     "lightCorrection": "light_correction",
     "framesPerSecond": "frames_per_second",
+    "thresholdStep": "threshold_step",
 }
 
 
@@ -85,7 +86,7 @@ def export(job: dict) -> dict:
             screen = sum(e - s for s, e in p.get("appearances", []))
             spans = ", ".join(f"{s:.1f}-{e:.1f}" for s, e in p.get("appearances", []))
             w.writerow([p.get("name") or f"Kişi {i + 1}", p["faceCount"], len(p["sources"]), round(screen, 1), spans])
-    slim = {k: v for k, v in session.items() if k not in ("map", "unmatchedThumbs")}
+    slim = {k: v for k, v in session.items() if k not in ("map", "unmatchedThumbs", "review", "reviewDone", "aliases")}
     slim["people"] = [{k: v for k, v in p.items() if k != "thumbs"} for p in people]
     (dest / f"{base}.json").write_text(json.dumps(slim, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"dest": str(dest), "files": 2}

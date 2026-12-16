@@ -1,10 +1,11 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Icon } from '@/components/Icon'
-import { OTHER_COLOR, detectorName, purposeInfo, recognizerName } from '@/data/catalog'
+import { OTHER_COLOR, REVIEW_ZONES, detectorName, purposeInfo, recognizerName } from '@/data/catalog'
 import { api, formatTime, personColor, personLabel } from '@/data/api'
-import type { MapPoint, Person, Session } from '@/data/types'
+import { addFace, createPerson, findPerson, mergePeople, openQuestions, removeFace } from '@/data/review'
+import type { MapPoint, Person, ReviewQuestion, Session } from '@/data/types'
 
-type Tab = 'people' | 'map' | 'timeline'
+type Tab = 'people' | 'review' | 'map' | 'timeline'
 
 interface Props {
   session: Session
@@ -21,10 +22,20 @@ export function Results({ session: initial, onBack }: Props) {
   const [exporting, setExporting] = useState(false)
   const info = purposeInfo(session.purpose)
   const people = session.people
+  const openCount = openQuestions(session).length
+  const thresholdNote = describeThresholdStep(session)
 
   async function persist(next: Session) {
     setSession(next)
-    await api().updateSession(next.id, { people: next.people, map: next.map, personCount: next.people.length })
+    await api().updateSession(next.id, {
+      people: next.people,
+      map: next.map,
+      personCount: next.people.length,
+      unmatchedCount: next.unmatchedCount,
+      unmatchedThumbs: next.unmatchedThumbs,
+      reviewDone: next.reviewDone ?? [],
+      aliases: next.aliases ?? {}
+    })
   }
 
   async function doExport() {
@@ -48,6 +59,9 @@ export function Results({ session: initial, onBack }: Props) {
 
   const tabs: { id: Tab; name: string }[] = [
     { id: 'people', name: 'Kişiler' },
+    ...(session.review && session.review.length > 0
+      ? [{ id: 'review' as Tab, name: openCount > 0 ? `Kontrol et (${openCount})` : 'Kontrol et' }]
+      : []),
     { id: 'map', name: 'Benzerlik haritası' },
     ...(session.purpose === 'video' ? [{ id: 'timeline' as Tab, name: 'Zaman çizelgesi' }] : [])
   ]
@@ -84,6 +98,11 @@ export function Results({ session: initial, onBack }: Props) {
               {detectorName(session.settings.detector)} ve {recognizerName(session.settings.recognizer)}, {session.elapsedSec.toFixed(0)} sn
             </span>
           </div>
+          {thresholdNote && (
+            <p className="muted small" style={{ margin: '10px 0 0' }}>
+              {thresholdNote}
+            </p>
+          )}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, maxWidth: 320 }}>
           <button className="btn btn-primary" onClick={doExport} disabled={exporting || people.length === 0}>
@@ -106,16 +125,35 @@ export function Results({ session: initial, onBack }: Props) {
         ))}
       </div>
 
-      {people.length === 0 && (
+      {people.length === 0 && tab === 'people' && (
         <div className="panel empty">
-          Hiçbir kişi ayrılamadı: her yüz eşleşmeyen yüzlere düştü. "Bir kişi için en az yüz" ayarını düşürüp yeniden dene.
+          {openCount > 0
+            ? `Hiçbir kişi kesin olarak ayrılamadı. Kararsız kalan ${openCount} durum "Kontrol et" sekmesinde seni bekliyor.`
+            : 'Hiçbir kişi ayrılamadı: her yüz eşleşmeyen yüzlere düştü. "Bir kişi için en az yüz" ayarını düşürüp yeniden dene.'}
         </div>
       )}
       {tab === 'people' && people.length > 0 && <PeopleTab session={session} persist={persist} />}
+      {tab === 'review' && <ReviewTab session={session} persist={persist} />}
       {tab === 'map' && <MapTab people={people} points={session.map} unmatched={session.unmatchedCount} />}
       {tab === 'timeline' && <TimelineTab people={people} duration={session.durationSec ?? 0} />}
     </div>
   )
+}
+
+/** Eşik adımının HDBSCAN sonucunu nasıl değiştirdiğini tek cümlede anlatır. */
+function describeThresholdStep(session: Session): string | null {
+  const t = session.thresholdStep
+  if (!t || !t.zone) return null
+  const parts = [
+    t.created > 0 && `${t.created} yeni kişi açıldı (${t.createdFaces} yüz)`,
+    t.merged > 0 && `${t.merged} grup çifti birleşti`,
+    t.attached > 0 && `${t.attached} eşleşmeyen yüz bir kişiye eklendi`,
+    t.ejected > 0 && `${t.ejected} yüz grubuna benzemediği için çıkarıldı`
+  ].filter(Boolean)
+  const rule = `${fmt(t.zone[1])} ve üstü aynı kişi, ${fmt(t.zone[0])} altı farklı kişi`
+  return parts.length
+    ? `Benzerlik eşiği (${rule}): ${parts.join(', ')}.`
+    : `Benzerlik eşiği (${rule}) HDBSCAN sonucunda bir değişiklik gerektirmedi.`
 }
 
 /* ---------------- Kişiler ---------------- */
@@ -132,29 +170,10 @@ function PeopleTab({ session, persist }: { session: Session; persist: (s: Sessio
   }
 
   async function merge() {
-    const [keepId, ...rest] = selected
-    const keepIdx = people.findIndex((p) => p.id === keepId)
-    const keep = people[keepIdx]
-    const absorbed = people.filter((p) => rest.includes(p.id))
-    const merged: Person = {
-      ...keep,
-      name: keep.name || absorbed.find((p) => p.name)?.name || null,
-      faceCount: keep.faceCount + absorbed.reduce((a, p) => a + p.faceCount, 0),
-      thumbs: [...keep.thumbs, ...absorbed.flatMap((p) => p.thumbs)].slice(0, 24),
-      sources: [...new Set([...keep.sources, ...absorbed.flatMap((p) => p.sources)])].sort(),
-      appearances: [...keep.appearances, ...absorbed.flatMap((p) => p.appearances)].sort((a, b) => a[0] - b[0])
-    }
-    const next = people.filter((p) => !rest.includes(p.id)).map((p) => (p.id === keepId ? merged : p))
-    // Harita noktalarının kişi sırası yeni diziye taşınır.
-    const remap = new Map<number, number>()
-    people.forEach((p, i) => {
-      const target = rest.includes(p.id) ? keepId : p.id
-      remap.set(i, next.findIndex((q) => q.id === target))
-    })
-    const map = session.map.map((pt) => (pt.p < 0 ? pt : { ...pt, p: remap.get(pt.p) ?? pt.p }))
+    const keepId = selected[0]
     setSelected([])
-    if (keepIdx >= 0) setOpenId(keepId)
-    await persist({ ...session, people: next, map })
+    setOpenId(keepId)
+    await persist(mergePeople(session, selected))
   }
 
   async function rename(id: string, name: string) {
@@ -280,6 +299,193 @@ function PeopleTab({ session, persist }: { session: Session; persist: (s: Sessio
         </section>
       )}
     </>
+  )
+}
+
+/* ---------------- Kontrol et ---------------- */
+
+// Eşikle karşılaştırılan değerler yuvarlanmaz, kesilir: 0,397 "0,40" değil "0,39" görünür.
+const fmt = (x: number) => (Math.floor(x * 100 + 1e-9) / 100).toFixed(2).replace('.', ',')
+
+function ReviewTab({ session, persist }: { session: Session; persist: (s: Session) => Promise<void> }) {
+  const [later, setLater] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const open = openQuestions(session)
+  // Sonraya bırakılanlar, bırakıldıkları sırayla kuyruğun sonuna gider.
+  const queue = [
+    ...open.filter((q) => !later.includes(q.id)),
+    ...later.map((id) => open.find((q) => q.id === id)).filter((q): q is ReviewQuestion => Boolean(q))
+  ]
+  const q = queue[0]
+  const total = session.review?.length ?? 0
+  const zone = REVIEW_ZONES[session.settings.recognizer]
+
+  async function answer(next: Session, question: ReviewQuestion) {
+    setBusy(true)
+    try {
+      await persist({ ...next, reviewDone: [...(next.reviewDone ?? []), question.id] })
+      setLater((l) => l.filter((id) => id !== question.id))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!q) {
+    return (
+      <div className="panel empty">
+        Kontrol edilecek bir şey kalmadı. Kümelemenin emin olamadığı {total} durumun hepsine bakıldı ya da ilgili gruplar
+        birleştirildi.
+      </div>
+    )
+  }
+
+  const group = (id: string | undefined) => {
+    const p = id ? findPerson(session, id) : undefined
+    const i = p ? session.people.indexOf(p) : -1
+    return p ? { p, i, label: personLabel(p, i), color: personColor(p, i) } : null
+  }
+  const main = q.kind === 'group' ? null : group(q.kind === 'pair' ? q.a : q.person)
+  const second = q.kind === 'group' ? null : group(q.kind === 'pair' ? q.b : q.other)
+  if (!main && q.kind !== 'group') return null
+
+  const Strip = ({ g, note }: { g: NonNullable<ReturnType<typeof group>>; note?: string }) => (
+    <div className="review-group">
+      <div className="person-meta" style={{ marginTop: 0 }}>
+        <span className="swatch" style={{ background: g.color }} />
+        <span className={`person-name${g.p.name ? '' : ' unnamed'}`}>{g.label}</span>
+        <span className="person-count">{g.p.faceCount} yüz</span>
+      </div>
+      <div className="review-faces">
+        {g.p.thumbs.slice(0, 6).map((src, k) => (
+          <img key={k} className="face" src={src} alt="" />
+        ))}
+      </div>
+      {note && <span className="muted small">{note}</span>}
+    </div>
+  )
+
+  const title =
+    q.kind === 'group'
+      ? 'Bu yüzler aynı kişi mi?'
+      : q.kind === 'pair'
+        ? 'Bu iki grup aynı kişi mi?'
+        : q.kind === 'member'
+          ? `Bu yüz ${main?.label} grubuna mı ait?`
+          : `Eşleşmeyen bu yüz ${main?.label} grubuna mı ait?`
+
+  const why =
+    q.kind === 'group'
+      ? `Hiçbir kişiye eşleşmeyen ${q.size} yüz kendi aralarında ortalama ${fmt(q.similarity)} benzer. Evet dersen yeni bir kişi açılır.`
+      : q.kind === 'pair'
+      ? `İki grubun yüzleri arasındaki ortalama benzerlik ${fmt(q.similarity)}.`
+      : q.kind === 'member'
+        ? `Yüzün kendi grubuna ortalama benzerliği ${fmt(q.similarity)}${
+            second && q.otherSimilarity != null ? `, ${second.label} grubuna ${fmt(q.otherSimilarity)}` : ''
+          }.`
+        : `Yüzün bu gruba ortalama benzerliği ${fmt(q.similarity)}; kümeleme onu hiçbir gruba koymadı.`
+
+  return (
+    <div className="review">
+      <div className="people-toolbar">
+        <span className="muted">
+          Kümeleme bazı yüzlerde emin olamadı. Cevapların gruplara hemen işlenir ve kaydedilir.
+        </span>
+        <span>
+          <strong>{total - open.length + 1}</strong> / {total}
+        </span>
+      </div>
+
+      <div className="panel review-card" aria-live="polite">
+        <h2 className="h2" style={{ margin: 0 }}>
+          {title}
+        </h2>
+
+        {q.kind === 'group' && (
+          <div className="review-faces wide">
+            {(q.members ?? []).slice(0, 12).map((m, k) => (
+              <img key={k} className="face" src={m.thumb} alt="" />
+            ))}
+          </div>
+        )}
+        {main && (
+        <div className={`review-body${q.kind === 'pair' ? ' pair' : second ? '' : ' single'}`}>
+          {q.kind !== 'pair' && q.thumb && (
+            <figure className="review-face">
+              <img className="face" src={q.thumb} alt="Sorulan yüz" />
+              <figcaption className="muted small">Sorulan yüz</figcaption>
+            </figure>
+          )}
+          <Strip g={main} />
+          {second && <Strip g={second} note={q.kind === 'member' ? 'Bu gruba da benziyor' : undefined} />}
+        </div>
+        )}
+
+        <p className="muted small" style={{ margin: 0 }}>
+          {why}
+          {zone &&
+            ` ${recognizerName(session.settings.recognizer)} ile ${fmt(zone[0])} ile ${fmt(zone[1])} arası kararsız bölge: bu aralıkta aynı ve farklı kişiler karışabiliyor.`}
+        </p>
+
+        <div className="review-actions">
+          {q.kind === 'group' && (
+            <>
+              <button className="btn btn-primary" disabled={busy} onClick={() => void answer(createPerson(session, q), q)}>
+                Evet, yeni kişi olarak ekle
+              </button>
+              <button className="btn" disabled={busy} onClick={() => void answer(session, q)}>
+                Hayır, farklı kişiler
+              </button>
+            </>
+          )}
+          {q.kind === 'pair' && (
+            <>
+              <button className="btn btn-primary" disabled={busy} onClick={() => void answer(mergePeople(session, [q.a!, q.b!]), q)}>
+                <Icon name="merge" size={16} /> Aynı kişi, birleştir
+              </button>
+              <button className="btn" disabled={busy} onClick={() => void answer(session, q)}>
+                Farklı kişiler
+              </button>
+            </>
+          )}
+          {q.kind === 'member' && (
+            <>
+              <button className="btn btn-primary" disabled={busy} onClick={() => void answer(session, q)}>
+                Evet, burada kalsın
+              </button>
+              {second && (
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => void answer(addFace(removeFace(session, q), q, second.p.id, true), q)}
+                >
+                  {second.label} grubuna taşı
+                </button>
+              )}
+              <button className="btn" disabled={busy} onClick={() => void answer(removeFace(session, q), q)}>
+                Hayır, gruptan çıkar
+              </button>
+            </>
+          )}
+          {q.kind === 'unmatched' && (
+            <>
+              <button className="btn btn-primary" disabled={busy} onClick={() => void answer(addFace(session, q, main!.p.id, true), q)}>
+                Evet, bu kişiye ekle
+              </button>
+              <button className="btn" disabled={busy} onClick={() => void answer(session, q)}>
+                Hayır
+              </button>
+            </>
+          )}
+          <button
+            className="btn btn-quiet"
+            disabled={busy || queue.length < 2}
+            onClick={() => setLater((l) => [...l.filter((id) => id !== q.id), q.id])}
+          >
+            Sonra sor
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 

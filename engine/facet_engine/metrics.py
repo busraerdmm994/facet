@@ -62,8 +62,11 @@ class Scores:
 
 
 def evaluate(true: np.ndarray, pred: np.ndarray, noise_as_singletons: bool = True) -> Scores:
-    """Eşleşmeyen yüzler (-1) varsayılan olarak her biri ayrı bir grup sayılır; böylece
-    'her şeyi gürültüye at' stratejisi yüksek saflık alamaz."""
+    """Eşleşmeyen yüzler (-1) varsayılan olarak her biri ayrı bir grup sayılır.
+
+    Böylece gürültü tek bir dev "küme" gibi davranıp metrikleri bozmaz. Dikkat: tek elemanlı
+    gruplar saflığı yükseltir (her şey gürültü olursa saflık 1 olur); bu stratejiyi ARI cezalandırır
+    (0 verir). Saflık bu yüzden ARI ve NMI ile birlikte okunmalıdır."""
     pred = np.asarray(pred).copy()
     if noise_as_singletons:
         noise = pred == -1

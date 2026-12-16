@@ -18,6 +18,8 @@ export interface PipelineSettings {
   lightCorrection: boolean
   /** Video için saniyede incelenecek kare sayısı. */
   framesPerSecond: number
+  /** HDBSCAN'den sonra "aynı kişi / sor / yeni kişi" eşik adımı. Eski oturumlarda yoktur. */
+  thresholdStep?: boolean
 }
 
 export interface SessionMeta {
@@ -49,6 +51,40 @@ export interface MapPoint {
   p: number
 }
 
+/** Kümelemenin emin olamadığı bir durum için kullanıcıya sorulan soru (motor: review.py). */
+export interface ReviewQuestion {
+  id: string
+  /** pair: iki grup aynı kişi mi; member: bu yüz bu gruba mı ait; unmatched: eşleşmeyen yüz bu kişi mi;
+   *  group: eşleşmeyen bu yüzler aynı kişi mi (evet derse yeni kişi açılır). */
+  kind: 'pair' | 'member' | 'unmatched' | 'group'
+  /** Kosinüs benzerliği: pair'de iki grubun yüzleri arasında, diğerlerinde yüz ile grup arasında ortalama. */
+  similarity: number
+  a?: string
+  b?: string
+  person?: string
+  other?: string
+  otherSimilarity?: number
+  thumb?: string
+  source?: string
+  time?: number | null
+  mapIndex?: number | null
+  soleFaceFromSource?: boolean
+  unmatchedIndex?: number | null
+  /** group: sorulan yüzler ve toplam yüz sayısı. */
+  members?: { thumb: string; source: string; time: number | null; mapIndex: number | null }[]
+  size?: number
+}
+
+/** Eşik adımının HDBSCAN sonucunda değiştirdikleri. */
+export interface ThresholdStepStats {
+  ejected: number
+  merged: number
+  attached: number
+  created: number
+  createdFaces: number
+  zone: [number, number] | null
+}
+
 export interface Session extends SessionMeta {
   photoCount: number
   faceCount: number
@@ -60,9 +96,15 @@ export interface Session extends SessionMeta {
   people: Person[]
   map: MapPoint[]
   elapsedSec: number
+  /** Eski oturumlarda yoktur. */
+  review?: ReviewQuestion[]
+  thresholdStep?: ThresholdStepStats | null
+  reviewDone?: string[]
+  /** Birleştirilen kişi kimliği -> birleştiği kişinin kimliği. */
+  aliases?: Record<string, string>
 }
 
-export type SessionSummary = Omit<Session, 'people' | 'map' | 'unmatchedThumbs'> & { cover: string[] }
+export type SessionSummary = Omit<Session, 'people' | 'map' | 'unmatchedThumbs' | 'review'> & { cover: string[] }
 
 export type StageId = 'preprocess' | 'detect' | 'align' | 'quality' | 'embed' | 'cluster'
 

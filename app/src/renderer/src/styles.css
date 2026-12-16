@@ -1033,3 +1033,70 @@ input[type='range'] {
   text-align: center;
   color: var(--ink-2);
 }
+
+/* Kontrol et: kümelemenin emin olamadığı durumlar tek tek sorulur. */
+.review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 920px;
+}
+
+.review-body {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.review-body.single {
+  grid-template-columns: 120px minmax(0, 560px);
+}
+
+.review-body.pair {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.review-face {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.review-face .face {
+  aspect-ratio: 6 / 7;
+  box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3.5px var(--ink);
+}
+
+.review-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.review-faces {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 84px));
+  gap: 6px;
+}
+
+.review-faces .face {
+  aspect-ratio: 6 / 7;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-actions .btn-quiet {
+  margin-left: auto;
+}
+
+.review-faces.wide {
+  grid-template-columns: repeat(auto-fill, minmax(64px, 84px));
+  max-width: 720px;
+}

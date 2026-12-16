@@ -47,6 +47,8 @@ def test_purity_perfect_and_noise_penalty():
     true = np.array([0, 0, 1, 1, 2, 2])
     assert purity(true, true) == 1.0
     all_noise = evaluate(true, np.full(6, -1))
+    # Her şey gürültü: saflık yanıltıcı biçimde 1 olur, ARI ise bunu cezalandırır.
+    assert all_noise.purity == 1.0
     assert all_noise.ari <= 0.0
 
 
@@ -74,3 +76,70 @@ def test_merge_intervals_joins_close_sightings():
 
     spans = merge_intervals([1.0, 1.5, 2.0, 9.0, 9.4], gap=2.5, pad=0.2)
     assert spans == [[0.8, 2.2], [8.8, 9.6]]
+
+
+def test_review_asks_about_uncertain_cases():
+    from facet_engine.reduce import l2_normalize
+    from facet_engine.review import build_questions
+
+    rng = np.random.default_rng(11)
+    d = 64
+    base = l2_normalize(rng.normal(size=(3, d)))
+    # Kişi A iki gruba bölünmüş (0 ve 1), kişi B ayrı (2).
+    def faces(center, n, noise=0.12):
+        return l2_normalize(center + rng.normal(scale=noise, size=(n, d)))
+    A1, A2, B = faces(base[0], 10), faces(base[0], 10), faces(base[1], 10)
+    # B'nin içine A'ya benzeyen bir yüz karışmış; ayrıca A'ya yakın bir eşleşmeyen yüz var.
+    odd = faces(base[0], 1)
+    stray = faces(base[0], 1)
+    far = faces(base[2], 1)
+    X = np.vstack([A1, A2, B, odd, stray, far])
+    labels = np.array([0] * 10 + [1] * 10 + [2] * 10 + [2] + [-1, -1])
+    ids = {0: "p1", 1: "p2", 2: "p3"}
+    qs = build_questions(X, labels, ids, "arcface")
+
+    # Kesin aynı olan çift (benzerlik üst sınırın üstünde) sorulmaz: onu eşik adımı birleştirir.
+    assert [q for q in qs if q["kind"] == "pair"] == []
+
+    # Kararsız bölgede kalan bir çift sorulur.
+    for w in np.linspace(0.2, 0.9, 36):
+        center = l2_normalize((w * base[0] + (1 - w) * base[2])[None])[0]
+        A3 = faces(center, 10)
+        Y = np.vstack([A1, A3])
+        sim = float(Y[:10].mean(0) @ Y[10:].mean(0))
+        if 0.28 <= sim <= 0.37:
+            break
+    gray = build_questions(Y, np.array([0] * 10 + [1] * 10), {0: "p1", 1: "p2"}, "arcface")
+    assert [(q["kind"], q["a"], q["b"]) for q in gray if q["kind"] == "pair"] == [("pair", "p1", "p2")]
+    members = [q for q in qs if q["kind"] == "member"]
+    assert [q["face"] for q in members] == [30]
+    assert members[0]["person"] == "p3" and members[0]["other"] in {"p1", "p2"}
+    # A'ya çok benzeyen eşleşmeyen yüz sorulmaz (eşik adımı ekler); A'dan uzak yüz de sorulmaz.
+    assert [q for q in qs if q["kind"] == "unmatched"] == []
+    # Eigenfaces için güvenilir bir eşik yok: soru üretilmez.
+    assert build_questions(X, labels, ids, "eigenfaces") == []
+
+
+def test_threshold_step_same_ask_new():
+    from facet_engine.reduce import l2_normalize
+    from facet_engine.threshold import apply_thresholds
+
+    rng = np.random.default_rng(5)
+    d = 64
+    base = l2_normalize(rng.normal(size=(4, d)))
+
+    def faces(center, n, noise=0.1):
+        return l2_normalize(center + rng.normal(scale=noise, size=(n, d)))
+
+    # Kişi A iki gruba bölünmüş; kişi B'nin grubuna C'den bir yüz karışmış; kişi D'nin 6 yüzü hiç küme olmamış.
+    X = np.vstack([faces(base[0], 8), faces(base[0], 8), faces(base[1], 8), faces(base[2], 1), faces(base[3], 6)])
+    labels = np.array([0] * 8 + [1] * 8 + [2] * 8 + [2] + [-1] * 6)
+    new, st = apply_thresholds(X, labels, min_cluster_size=2, recognizer="arcface")
+
+    assert len(set(new[:16].tolist())) == 1 and new[0] != -1  # A birleşti
+    assert new[24] == -1  # C'nin yüzü B'den çıkarıldı
+    assert len(set(new[25:].tolist())) == 1 and new[25] not in (-1, new[0], new[16])  # D yeni kişi
+    assert (st.merged, st.ejected, st.created, st.created_faces) == (1, 1, 1, 6)
+    # Eşiği bilinmeyen modelde hiçbir şey değişmez.
+    same, _ = apply_thresholds(X, labels, 2, "eigenfaces")
+    assert (same == labels).all()

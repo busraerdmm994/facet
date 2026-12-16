@@ -19,6 +19,8 @@ import numpy as np
 
 from .align import align_face
 from .cluster import cluster
+from .review import build_questions
+from .threshold import apply_thresholds
 from .config import PipelineSettings
 from .models import Detection, get_detector, get_embedder
 from .preprocess import clahe_luminance, resize_max_side
@@ -201,6 +203,14 @@ def run(
     Z = reduce(X, settings.reducer, settings.reduced_dim)
     result = cluster(Z, settings.min_cluster_size, settings.min_samples)
     labels = result.labels
+    probabilities = result.probabilities.copy()
+    threshold_stats = None
+    if settings.threshold_step:
+        hdb_labels = labels
+        labels, stats = apply_thresholds(l2_normalize(X), labels, settings.min_cluster_size, settings.recognizer)
+        threshold_stats = stats.as_dict()
+        # Eşik adımının yerini değiştirdiği yüzlerin HDBSCAN bağlılık olasılığı anlamını yitirir.
+        probabilities[labels != hdb_labels] = 0.5
 
     # Harita için 2 boyuta indirgeme (her zaman PCA: deterministik ve hızlı).
     XY = PCA(2).fit_transform(l2_normalize(X))
@@ -216,7 +226,7 @@ def run(
     for c in ids:
         idx = np.flatnonzero(labels == c)
         # Kümeye en güçlü bağlı ve en kaliteli yüzler önce gösterilir.
-        rank = sorted(idx, key=lambda i: -(result.probabilities[i] * 0.6 + faces[i].quality * 0.4))
+        rank = sorted(idx, key=lambda i: -(probabilities[i] * 0.6 + faces[i].quality * 0.4))
         person = {
             "id": f"p{order[c] + 1}",
             "faceCount": int(len(idx)),
@@ -238,6 +248,36 @@ def run(
         step = len(map_points) / 4000
         map_points = [map_points[int(k * step)] for k in range(4000)]
 
+    # 7) Emin olunamayan durumlar için kullanıcıya sorulacak sorular.
+    questions = build_questions(l2_normalize(X), labels, {c: f"p{order[c] + 1}" for c in ids}, settings.recognizer)
+    map_index = {i: i for i in range(len(faces))}
+    if len(faces) > 4000:
+        step = len(faces) / 4000
+        map_index = {int(k * step): k for k in range(4000)}
+    shown_unmatched = {int(f): k for k, f in enumerate(noise[:24])}
+    for q in questions:
+        if q["kind"] == "group":
+            idx = q.pop("faces")
+            q["members"] = [
+                {"thumb": thumb(faces[i].crop), "source": faces[i].source, "time": faces[i].time, "mapIndex": map_index.get(i)}
+                for i in idx
+            ]
+            continue
+        if "face" not in q:
+            continue
+        i = q.pop("face")
+        f = faces[i]
+        same_source = [j for j in np.flatnonzero(labels == labels[i]) if faces[j].source == f.source] if labels[i] != -1 else []
+        q.update({
+            "thumb": thumb(f.crop),
+            "source": f.source,
+            "time": f.time,
+            "mapIndex": map_index.get(i),
+            "soleFaceFromSource": len(same_source) <= 1,
+        })
+        if q["kind"] == "unmatched":
+            q["unmatchedIndex"] = shown_unmatched.get(i)
+
     emit({"type": "progress", "stage": "cluster", "done": 1, "total": 1})
     return {
         "photoCount": total,
@@ -249,5 +289,7 @@ def run(
         "durationSec": duration,
         "people": people,
         "map": map_points,
+        "review": questions,
+        "thresholdStep": threshold_stats,
         "elapsedSec": round(time.perf_counter() - started, 2),
     }

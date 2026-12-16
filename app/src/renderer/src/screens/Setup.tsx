@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '@/components/Icon'
 import { api } from '@/data/api'
-import { DETECTORS, RECOGNIZERS, REDUCERS, purposeInfo } from '@/data/catalog'
+import { DETECTORS, RECOGNIZERS, REDUCERS, REVIEW_ZONES, purposeInfo } from '@/data/catalog'
 import type { PipelineSettings, Purpose } from '@/data/types'
 
 interface Props {
@@ -16,6 +16,7 @@ export function Setup({ purpose, onBack, onRun }: Props) {
   const [name, setName] = useState('')
   const [settings, setSettings] = useState<PipelineSettings>(info.defaults)
   const [advanced, setAdvanced] = useState(false)
+  const zone = REVIEW_ZONES[settings.recognizer]
 
   const set = <K extends keyof PipelineSettings>(key: K, value: PipelineSettings[K]) =>
     setSettings((s) => ({ ...s, [key]: value }))
@@ -171,6 +172,23 @@ export function Setup({ purpose, onBack, onRun }: Props) {
                   </span>
                 </label>
               </div>
+              <div className="field">
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.thresholdStep !== false}
+                    onChange={(e) => set('thresholdStep', e.target.checked)}
+                  />
+                  <span>
+                    <span className="label">Benzerlik eşiğiyle düzelt</span>
+                    <span className="hint" style={{ display: 'block' }}>
+                      {zone
+                        ? `HDBSCAN'den sonra ${label(RECOGNIZERS, settings.recognizer)} benzerliğine bakılır: ${fmtZone(zone[1])} ve üstü aynı kişi sayılır, ${fmtZone(zone[0])} altı farklı kişi, arası sana sorulur. Az fotoğraflı kişilerin kaybolmasını önler.`
+                        : 'Bu tanıma modeli için ölçülmüş bir eşik yok; adım çalışmaz.'}
+                    </span>
+                  </span>
+                </label>
+              </div>
             </>
           )}
         </div>
@@ -201,6 +219,14 @@ export function Setup({ purpose, onBack, onRun }: Props) {
               <span>Kalite eşiği</span>
               <span>{settings.qualityThreshold.toFixed(2)}</span>
             </li>
+            <li>
+              <span>Yeni kişi kuralı</span>
+              <span>
+                {settings.thresholdStep !== false && zone
+                  ? `${fmtZone(zone[0])} altı yeni, ${fmtZone(zone[1])} üstü aynı`
+                  : 'Yalnızca HDBSCAN'}
+              </span>
+            </li>
           </ul>
           <button
             className="btn btn-primary start-btn"
@@ -219,6 +245,8 @@ export function Setup({ purpose, onBack, onRun }: Props) {
     </div>
   )
 }
+
+const fmtZone = (x: number) => x.toFixed(2).replace('.', ',')
 
 function ChoiceField<T extends string>({
   label,
